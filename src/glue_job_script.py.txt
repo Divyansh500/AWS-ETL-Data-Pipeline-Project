@@ -1,0 +1,77 @@
+import sys
+from awsglue.transforms import *
+from awsglue.utils import getResolvedOptions
+from pyspark.context import SparkContext
+from awsglue.context import GlueContext
+from awsglue.job import Job
+from pyspark.sql.functions import col, to_date, lit
+from pyspark.sql.types import IntegerType, FloatType
+
+# --- Job Initialization ---
+args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+sc = SparkContext()
+glueContext = GlueContext(sc)
+spark = glueContext.spark_session
+job = Job(glueContext)
+job.init(args['JOB_NAME'], args)
+
+# --- Configuration ---
+# TODO: Replace with your S3 bucket names
+s3_input_path = "s3://your-raw-data-bucket-name/orders/"
+s3_output_path = "s3://your-processed-data-bucket-name/orders_parquet/"
+
+# --- Extract ---
+# Read the raw CSV data from the S3 input bucket
+datasource0 = glueContext.create_dynamic_frame.from_options(
+    's3',
+    {'paths': [s3_input_path]},
+    'csv',
+    {'withHeader': True}
+)
+
+# Convert DynamicFrame to Spark DataFrame for easier transformation
+df = datasource0.toDF()
+print("Schema of the raw data:")
+df.printSchema()
+df.show(5)
+
+# --- Transform ---
+# 1. Data Type Casting
+# Ensure columns have the correct data types for calculations and loading
+transformed_df = df.withColumn("order_id", col("order_id").cast(IntegerType())) \
+                   .withColumn("product_id", col("product_id").cast(IntegerType())) \
+                   .withColumn("quantity", col("quantity").cast(IntegerType())) \
+                   .withColumn("price_per_unit", col("price_per_unit").cast(FloatType())) \
+                   .withColumn("order_date", to_date(col("order_date"), "yyyy-MM-dd"))
+
+# 2. Handle Missing/Null Values
+# Fill nulls in 'quantity' and 'price_per_unit' with 0 to avoid calculation errors
+transformed_df = transformed_df.na.fill({
+    "quantity": 0,
+    "price_per_unit": 0.0,
+    "product_id": 9999 # Use a default for missing product IDs
+})
+
+# 3. Enrich Data - Create a new column
+# Calculate the total price for each order line item
+transformed_df = transformed_df.withColumn("total_price", col("quantity") * col("price_per_unit"))
+
+print("Schema after transformation:")
+transformed_df.printSchema()
+print("Data after transformation:")
+transformed_df.show(5)
+
+# --- Load ---
+# Convert back to DynamicFrame
+dynamic_frame_write = DynamicFrame.fromDF(transformed_df, glueContext, "dynamic_frame_write")
+
+# Write the transformed data to the S3 output bucket in Parquet format
+glueContext.write_dynamic_frame.from_options(
+    frame=dynamic_frame_write,
+    connection_type="s3",
+    connection_options={"path": s3_output_path},
+    format="parquet"
+)
+
+# --- Job Commit ---
+job.commit()

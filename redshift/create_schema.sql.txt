@@ -1,0 +1,27 @@
+-- This script creates the target table in Amazon Redshift for storing transformed order data.
+
+-- Drop the table if it already exists to ensure a clean slate
+DROP TABLE IF EXISTS public.orders_analysis;
+
+-- Create the table with appropriate data types and column names
+CREATE TABLE public.orders_analysis (
+    order_id INT,
+    customer_id VARCHAR(256),
+    order_date DATE,
+    product_id INT,
+    quantity INT,
+    price_per_unit DECIMAL(10, 2),
+    total_price DECIMAL(10, 2)
+);
+
+
+-- After the Glue job runs and writes Parquet files to your processed S3 bucket,
+-- run the following COPY command to load the data into Redshift.
+-- NOTE: Replace 'your-iam-role-arn' and 'your-processed-data-bucket-name' with your actual values.
+
+/*
+COPY public.orders_analysis
+FROM 's3://your-processed-data-bucket-name/orders_parquet/'
+IAM_ROLE 'arn:aws:iam::123456789012:role/your-redshift-s3-access-role'
+FORMAT AS PARQUET;
+*/
